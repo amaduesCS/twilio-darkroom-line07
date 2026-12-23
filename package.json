@@ -1,0 +1,31 @@
+{
+  "name": "twilio-darkroom-line07",
+  "version": "1.0.0",
+  "description": "Darkroom Line 07 — 1999 Photo Lab Mystery Hotline, an interactive Voice-First Thriller NPC over Twilio ConversationRelay",
+  "type": "module",
+  "main": "server/index.mjs",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "node --watch server/index.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "keywords": [
+    "twilio",
+    "conversation-relay",
+    "voice-ai",
+    "npc",
+    "interactive-fiction",
+    "audio-drama",
+    "dtmf",
+    "barge-in",
+    "websocket",
+    "hackathon"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

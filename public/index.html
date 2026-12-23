@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Darkroom Line 07 — 1999 Photo Lab Mystery Hotline | Twilio ConversationRelay</title>
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23090607'/%3E%3Ccircle cx='32' cy='32' r='20' fill='%23d92638' fill-opacity='0.24' stroke='%23e12d39' stroke-width='3'/%3E%3Ccircle cx='32' cy='32' r='8' fill='%23f5a623'/%3E%3C/svg%3E"
+  />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="safelight-vignette" aria-hidden="true"></div>
+  <div class="scanline-overlay" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="safelight-bulb" id="safelight-bulb" title="Darkroom Red Safelight"></div>
+      <div class="brand-copy">
+        <div class="brand-title">
+          DARKROOM LINE 07
+          <span class="brand-tag">TRACK 2 · VOICE-FIRST NPC</span>
+        </div>
+        <div class="brand-sub">STARLIGHT PHOTO LAB // BACK DARKROOM EXT. 07 · MIDNIGHT 1999</div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="pill pill-mode" id="mode-badge">ENGINE: LOADING</div>
+      <div class="pill pill-conn standby" id="conn-badge">
+        <span class="dot"></span>
+        <span id="conn-label">LINE STANDBY</span>
+      </div>
+      <button type="button" class="btn btn-ghost" id="audio-toggle-btn" title="Toggle procedural WebAudio rain, shutter bangs & DTMF tones">
+        <span id="audio-label">SFX: MUTED</span>
+      </button>
+      <button type="button" class="btn btn-primary" id="connect-call-btn">
+        DIAL LINE 07
+      </button>
+      <button type="button" class="btn btn-subtle" id="reset-call-btn">
+        RESET
+      </button>
+    </div>
+  </header>
+
+  <main class="hud-grid">
+    <!-- LEFT COLUMN: DARKROOM TELEMETRY & RADAR -->
+    <section class="panel col-left">
+      <div class="card shutter-card" id="shutter-card">
+        <div class="card-head">
+          <span class="card-label">ALLEY ROLLER SHUTTER</span>
+          <span class="turn-chip" id="turn-counter">TURN 0 / 4</span>
+        </div>
+        <div class="shutter-readout-row">
+          <div class="big-metric" id="shutter-pct">100%</div>
+          <div class="shutter-badges">
+            <span class="mini-badge" id="deadbolt-badge">DEADBOLT: OPEN</span>
+            <span class="mini-badge" id="stealth-badge">STEALTH: OFF</span>
+          </div>
+        </div>
+        <div class="meter-track">
+          <div class="meter-fill" id="shutter-bar" style="width: 100%"></div>
+        </div>
+        <div class="card-foot" id="shutter-status-note">
+          Crowbar scraping alley latch — 4 noisy turns until breach.
+        </div>
+      </div>
+
+      <div class="card vitals-card">
+        <div class="card-head">
+          <span class="card-label">MARCUS VITALS &amp; TENSION</span>
+          <span class="emotion-pill whispering" id="emotion-badge">WHISPERING</span>
+        </div>
+        <div class="vitals-row">
+          <div class="vital-stat">
+            <span class="vital-key">HEARTBEAT</span>
+            <span class="vital-val"><span id="bpm-val">106</span> <small>BPM</small></span>
+          </div>
+          <div class="vital-stat">
+            <span class="vital-key">TENSION</span>
+            <span class="vital-val"><span id="tension-val">38</span><small>/100</small></span>
+          </div>
+          <div class="vital-stat">
+            <span class="vital-key">BARGE-INS</span>
+            <span class="vital-val" id="bargein-count">0</span>
+          </div>
+        </div>
+        <canvas id="heartbeat-canvas" width="280" height="58" aria-label="Live Tension Heartbeat Monitor"></canvas>
+      </div>
+
+      <div class="card radar-card">
+        <div class="card-head">
+          <span class="card-label">FLOORPLAN RADAR</span>
+          <span class="radar-legend">
+            <span class="leg-marcus">● MARCUS</span>
+            <span class="leg-intruder">▲ INTRUDER</span>
+          </span>
+        </div>
+        <div class="floorplan-wrap">
+          <svg id="floorplan-svg" viewBox="0 0 300 236" role="img" aria-label="Starlight Photo Lab Darkroom Floorplan">
+            <defs>
+              <radialGradient id="redGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#e12d39" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="#e12d39" stop-opacity="0" />
+              </radialGradient>
+              <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#f5a623" stop-opacity="0.45" />
+                <stop offset="100%" stop-color="#f5a623" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+
+            <!-- Outer shop boundary -->
+            <rect x="10" y="10" width="280" height="216" rx="6" fill="#120b0d" stroke="#47282d" stroke-width="1.5" />
+
+            <!-- Alley Shutter Zone -->
+            <rect x="20" y="18" width="260" height="34" rx="3" fill="#1d0d10" stroke="#7d252e" stroke-dasharray="4 3" />
+            <text x="150" y="31" text-anchor="middle" class="map-zone-danger">ALLEY ROLLER SHUTTER</text>
+
+            <!-- Front Counter & Hallway -->
+            <rect x="20" y="58" width="132" height="44" rx="3" fill="#160f11" stroke="#392428" />
+            <text x="86" y="72" text-anchor="middle" class="map-label">FRONT COUNTER</text>
+
+            <rect x="160" y="58" width="120" height="44" rx="3" fill="#160f11" stroke="#392428" />
+            <text x="220" y="72" text-anchor="middle" class="map-label">HALLWAY</text>
+
+            <!-- Darkroom Partition Wall + Door -->
+            <line x1="20" y1="112" x2="122" y2="112" stroke="#6c3940" stroke-width="3" />
+            <line x1="178" y1="112" x2="280" y2="112" stroke="#6c3940" stroke-width="3" />
+            <rect id="map-door-bolt" x="124" y="108" width="52" height="8" rx="2" fill="#4f2228" stroke="#e12d39" stroke-width="1.2" />
+            <text x="150" y="126" text-anchor="middle" class="map-micro" id="map-door-label">DARKROOM DOOR</text>
+
+            <!-- Back Darkroom Red Safelight Zone -->
+            <rect x="20" y="116" width="260" height="104" rx="4" fill="url(#redGlow)" stroke="#5c2128" stroke-width="1" />
+
+            <!-- Enlarger Bench -->
+            <rect x="28" y="136" width="76" height="52" rx="3" fill="#1a1012" stroke="#5a3629" />
+            <text x="66" y="150" text-anchor="middle" class="map-label">ENLARGER</text>
+            <text x="66" y="161" text-anchor="middle" class="map-micro">TICKET 0319</text>
+
+            <!-- Red-Light Fixer Sink -->
+            <rect x="112" y="140" width="78" height="48" rx="3" fill="#1c0f14" stroke="#6e2934" />
+            <text x="151" y="154" text-anchor="middle" class="map-label">FIXER SINK</text>
+            <text x="151" y="165" text-anchor="middle" class="map-micro">LEDGER #0419</text>
+
+            <!-- Wall Safe -->
+            <rect x="198" y="136" width="74" height="52" rx="3" fill="#151412" stroke="#5b4d2b" />
+            <text x="235" y="150" text-anchor="middle" class="map-label">WALL SAFE</text>
+            <text x="235" y="161" text-anchor="middle" class="map-micro" id="map-safe-label">LOCKED</text>
+
+            <!-- Rear Vent Hatch -->
+            <rect x="92" y="196" width="118" height="18" rx="2" fill="#101a16" stroke="#2e6b54" />
+            <text x="151" y="208" text-anchor="middle" class="map-vent">REAR VENT HATCH</text>
+
+            <!-- Intruder Marker -->
+            <g id="intruder-marker" transform="translate(150, 42)">
+              <circle r="11" fill="url(#redGlow)" class="pulse-ring" />
+              <polygon points="0,-6 6,5 -6,5" fill="#ff334b" stroke="#ffd4d9" stroke-width="1" />
+            </g>
+
+            <!-- Marcus Marker -->
+            <g id="marcus-marker" transform="translate(66, 176)">
+              <circle r="11" fill="url(#amberGlow)" />
+              <circle r="4.8" fill="#f5a623" stroke="#fff4dc" stroke-width="1.2" />
+            </g>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- CENTER COLUMN: LIVE VOICE RELAY TRANSCRIPT & BARGE-IN CONTROLS -->
+    <section class="panel col-center">
+      <div class="card waveform-card" id="waveform-card">
+        <div class="card-head">
+          <span class="card-label">CONVERSATIONRELAY VOICE STREAM <span class="sid-text" id="call-sid-label">NO ACTIVE CALL</span></span>
+          <span class="stream-badge idle" id="stream-status-badge">IDLE</span>
+        </div>
+        <div class="waveform-stage">
+          <canvas id="waveform-canvas" width="660" height="62" aria-label="Live Voice Relay Waveform"></canvas>
+          <div class="bargein-flash" id="bargein-flash">⚡ BARGE-IN CUT — STREAM ABORTED (0 STALE TOKENS)</div>
+        </div>
+      </div>
+
+      <div class="card transcript-card">
+        <div class="card-head">
+          <span class="card-label">LIVE DARKROOM AUDIO TRANSCRIPT</span>
+          <span class="transcript-hint">NPC: MARCUS LIN (STARLIGHT PHOTO LAB)</span>
+        </div>
+
+        <div class="ending-banner hidden" id="ending-banner">
+          <div class="ending-tag" id="ending-tag">ENDING</div>
+          <div class="ending-title" id="ending-title">CALL TERMINATED</div>
+          <div class="ending-sub" id="ending-sub"></div>
+        </div>
+
+        <div class="transcript-feed" id="transcript-feed" role="log" aria-live="polite">
+          <div class="empty-state" id="empty-state">
+            <div class="empty-title">LINE 07 READY ON STANDBY</div>
+            <p>
+              Click <strong>DIAL LINE 07</strong> to open a live Twilio ConversationRelay WebSocket
+              session (<code>/ws/conversation</code>) with Marcus Lin trapped inside Starlight Photo Lab.
+            </p>
+            <p class="empty-steps">
+              1. Ask Marcus to search the <strong>enlarger bench</strong> &amp; <strong>fixer sink</strong> ·
+              2. Interrupt him mid-sentence to <strong>lock the deadbolt</strong> ·
+              3. Punch <strong>0-3-1-9</strong> on the keypad to crack the wall safe ·
+              4. Press <strong>9</strong> to patch Precinct 07 Dispatch!
+            </p>
+          </div>
+        </div>
+
+        <div class="quick-prompts" aria-label="Quick noir dialogue prompts">
+          <button type="button" class="chip chip-barge" data-barge="true" data-prompt="Wait—stop checking the desk, lock the deadbolt first!">
+            ⚡ Barge-In: Lock Deadbolt
+          </button>
+          <button type="button" class="chip" data-prompt="Check the enlarger bench tray for the safe receipt code.">
+            Check Enlarger Bench
+          </button>
+          <button type="button" class="chip" data-prompt="Check the hanging negatives over the red-light fixer sink.">
+            Check Fixer Sink
+          </button>
+          <button type="button" class="chip" data-prompt="Stay completely quiet and kill the light until footsteps pass.">
+            Stay Quiet
+          </button>
+          <button type="button" class="chip chip-dispatch" data-prompt="Patch Precinct 07 Dispatch and escape out the rear vent!">
+            Dispatch Precinct 07
+          </button>
+          <button type="button" class="chip chip-danger" data-prompt="Open the door and hand the drive over to Mr. Vance's guy.">
+            Trust Mr. Vance
+          </button>
+        </div>
+
+        <form class="voice-composer" id="prompt-form">
+          <input
+            type="text"
+            id="prompt-input"
+            placeholder="Speak to Marcus on Line 07 (submitting while Marcus talks triggers live barge-in)..."
+            autocomplete="off"
+          />
+          <button type="button" class="btn btn-barge" id="barge-in-btn" title="Send immediate Twilio ConversationRelay interrupt frame">
+            ⚡ BARGE-IN CUT
+          </button>
+          <button type="submit" class="btn btn-amber" id="send-prompt-btn">
+            SPEAK
+          </button>
+        </form>
+      </div>
+    </section>
+
+    <!-- RIGHT COLUMN: LANDLINE DTMF KEYPAD, EVIDENCE BOARD & PROTOCOL WIRE LOG -->
+    <section class="panel col-right">
+      <div class="card keypad-card">
+        <div class="card-head">
+          <span class="card-label">LANDLINE DTMF KEYPAD</span>
+          <span class="safe-lcd" id="dtmf-lcd">_ _ _ _</span>
+        </div>
+        <div class="keypad-help">
+          <span><strong>0319</strong> SAFE</span>
+          <span><strong>*</strong> SILENCE</span>
+          <span><strong>9</strong> DISPATCH</span>
+          <span><strong>#</strong> CLEAR</span>
+        </div>
+        <div class="dialpad-grid" id="dialpad-grid">
+          <button type="button" class="dtmf-key" data-digit="1"><strong>1</strong><span></span></button>
+          <button type="button" class="dtmf-key" data-digit="2"><strong>2</strong><span>ABC</span></button>
+          <button type="button" class="dtmf-key" data-digit="3"><strong>3</strong><span>DEF</span></button>
+          <button type="button" class="dtmf-key" data-digit="4"><strong>4</strong><span>GHI</span></button>
+          <button type="button" class="dtmf-key" data-digit="5"><strong>5</strong><span>JKL</span></button>
+          <button type="button" class="dtmf-key" data-digit="6"><strong>6</strong><span>MNO</span></button>
+          <button type="button" class="dtmf-key" data-digit="7"><strong>7</strong><span>PQRS</span></button>
+          <button type="button" class="dtmf-key" data-digit="8"><strong>8</strong><span>TUV</span></button>
+          <button type="button" class="dtmf-key key-dispatch" data-digit="9"><strong>9</strong><span>911</span></button>
+          <button type="button" class="dtmf-key key-stealth" data-digit="*"><strong>*</strong><span>SHHH</span></button>
+          <button type="button" class="dtmf-key" data-digit="0"><strong>0</strong><span>OPER</span></button>
+          <button type="button" class="dtmf-key" data-digit="#"><strong>#</strong><span>CLR</span></button>
+        </div>
+      </div>
+
+      <div class="card evidence-card">
+        <div class="card-head">
+          <span class="card-label">DARKROOM EVIDENCE BOARD</span>
+          <span class="evidence-count" id="evidence-count">0 / 3 CLUES</span>
+        </div>
+        <div class="evidence-list" id="evidence-list">
+          <div class="evidence-item" data-clue="receipt_code">
+            <div class="ev-status"></div>
+            <div class="ev-body">
+              <div class="ev-title">Safe Dial Code <span class="ev-code">0319</span></div>
+              <div class="ev-desc">Order ticket beneath enlarger bench</div>
+            </div>
+          </div>
+          <div class="evidence-item" data-clue="darkroom_negative">
+            <div class="ev-status"></div>
+            <div class="ev-body">
+              <div class="ev-title">Forged Policy Ledger <span class="ev-code">#0419</span></div>
+              <div class="ev-desc">35mm negatives above fixer sink</div>
+            </div>
+          </div>
+          <div class="evidence-item" data-clue="safe_unlocked">
+            <div class="ev-status"></div>
+            <div class="ev-body">
+              <div class="ev-title">Bad Sector Drive <span class="ev-code">0714</span></div>
+              <div class="ev-desc">Locked inside wall safe (DTMF 0-3-1-9)</div>
+            </div>
+          </div>
+          <div class="evidence-item" data-clue="police_dispatch">
+            <div class="ev-status"></div>
+            <div class="ev-body">
+              <div class="ev-title">Precinct 07 Dispatch <span class="ev-code">DTMF 9</span></div>
+              <div class="ev-desc">Emergency patrol patch &amp; vent escape</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card wire-card">
+        <div class="card-head">
+          <span class="card-label">CONVERSATIONRELAY WIRE LOG</span>
+          <span class="wire-proto">WS JSON</span>
+        </div>
+        <div class="wire-log" id="wire-log">
+          <div class="wire-line sys">[READY] Awaiting /ws/conversation setup frame...</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
