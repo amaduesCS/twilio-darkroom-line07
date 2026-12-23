@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -64,7 +65,20 @@ function sendJson(res, status, data) {
   res.end(payload);
 }
 
-function serveStaticFile(reqPath, res) {
+function stripRoutePrefix(rawPathname, config) {
+  const prefixes = [];
+  if (config.basePath) prefixes.push(config.basePath);
+  if (!prefixes.includes('/darkroom')) prefixes.push('/darkroom');
+  for (const prefix of prefixes) {
+    if (rawPathname === prefix) return '/';
+    if (rawPathname.startsWith(`${prefix}/`)) {
+      return rawPathname.slice(prefix.length) || '/';
+    }
+  }
+  return rawPathname;
+}
+
+function serveStaticFile(req, reqPath, res, config) {
   const safePath = reqPath === '/' ? '/index.html' : reqPath;
   const normalized = path.normalize(safePath).replace(/^(\.\.[/\\])+/, '');
   const fullPath = path.join(PUBLIC_DIR, normalized);
@@ -76,9 +90,29 @@ function serveStaticFile(reqPath, res) {
   }
 
   const ext = path.extname(fullPath).toLowerCase();
+  if (safePath === '/index.html' && req.headers['x-darkroom-proxy'] === 'mcp') {
+    let html = fs.readFileSync(fullPath, 'utf8');
+    html = html
+      .replace(/href="\.?\/styles\.css"/, 'href="/mcp?app=darkroom&amp;p=/styles.css"')
+      .replace(/src="\.?\/app\.js"/, 'src="/mcp?app=darkroom&amp;p=/app.js"');
+    if (config.publicWsHost) {
+      const wsMeta = `<meta name="darkroom-ws-base" content="wss://${config.publicWsHost}" />`;
+      html = html.replace('</head>', `  ${wsMeta}\n</head>`);
+    }
+    const payload = Buffer.from(html, 'utf8');
+    res.writeHead(200, {
+      'Content-Type': MIME_TYPES[ext] || 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(payload);
+    return;
+  }
+
   res.writeHead(200, {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
     'Cache-Control': ext === '.html' ? 'no-store' : 'public, max-age=60',
+    'X-Content-Type-Options': 'nosniff',
   });
   fs.createReadStream(fullPath).pipe(res);
 }
@@ -88,10 +122,44 @@ export function createApp(overrides = {}) {
   const startedAt = Date.now();
   const hub = new DarkroomHub(config);
 
+  // Lightweight virtual WebSocket bridge for HTTP-only reverse proxies (e.g. ourano.us/mcp?app=darkroom)
+  let httpSimSocket = null;
+  function getOrCreateHttpSimSocket(forceFresh = false) {
+    if (forceFresh && httpSimSocket) {
+      httpSimSocket.close();
+      httpSimSocket = null;
+    }
+    if (httpSimSocket && httpSimSocket.readyState === 1) return httpSimSocket;
+    const sock = new EventEmitter();
+    sock.readyState = 1;
+    sock.outboundFrames = [];
+    sock.send = (raw) => {
+      try {
+        sock.outboundFrames.push(JSON.parse(raw));
+        if (sock.outboundFrames.length > 120) sock.outboundFrames.shift();
+      } catch {
+        // ignore parse errors
+      }
+    };
+    sock.close = () => {
+      if (sock.readyState !== 1) return;
+      sock.readyState = 3;
+      sock.emit('close');
+    };
+    handleConversationConnection(sock, hub, config);
+    httpSimSocket = sock;
+    return sock;
+  }
+
   const server = http.createServer(async (req, res) => {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    const pathname = urlObj.pathname;
     const method = (req.method || 'GET').toUpperCase();
+    if (urlObj.pathname === '/darkroom' && (method === 'GET' || method === 'HEAD')) {
+      res.writeHead(301, { Location: '/darkroom/' });
+      res.end();
+      return;
+    }
+    const pathname = stripRoutePrefix(urlObj.pathname, config);
 
     try {
       if (pathname === '/health' && method === 'GET') {
@@ -162,6 +230,35 @@ export function createApp(overrides = {}) {
         return;
       }
 
+      if (pathname === '/api/state' && method === 'GET') {
+        sendJson(res, 200, hub.getHudSnapshot());
+        return;
+      }
+
+      if (pathname === '/api/sim/frame' && method === 'POST') {
+        const rawBody = await readBody(req).catch(() => '{}');
+        let frame = {};
+        try {
+          frame = JSON.parse(rawBody || '{}');
+        } catch {
+          sendJson(res, 400, { ok: false, error: 'Invalid JSON frame' });
+          return;
+        }
+        if (frame.type === 'disconnect') {
+          if (httpSimSocket) {
+            httpSimSocket.close();
+            httpSimSocket = null;
+          }
+          sendJson(res, 200, hub.getHudSnapshot());
+          return;
+        }
+        const forceFresh = frame.type === 'setup' && Boolean(frame.forceFresh);
+        const sock = getOrCreateHttpSimSocket(forceFresh);
+        sock.emit('message', Buffer.from(JSON.stringify(frame), 'utf8'));
+        sendJson(res, 200, hub.getHudSnapshot());
+        return;
+      }
+
       if (pathname === '/api/sessions' && method === 'GET') {
         sendJson(res, 200, {
           mode: hub.getMode(),
@@ -192,8 +289,8 @@ export function createApp(overrides = {}) {
         }
       }
 
-      if (method === 'GET') {
-        serveStaticFile(pathname, res);
+      if (method === 'GET' || method === 'HEAD') {
+        serveStaticFile(req, pathname, res, config);
         return;
       }
 
@@ -218,13 +315,14 @@ export function createApp(overrides = {}) {
 
   server.on('upgrade', (req, socket, head) => {
     const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-    if (urlObj.pathname === '/ws/conversation') {
+    const wsPathname = stripRoutePrefix(urlObj.pathname, config);
+    if (wsPathname === '/ws/conversation') {
       conversationWss.handleUpgrade(req, socket, head, (ws) => {
         conversationWss.emit('connection', ws, req);
       });
       return;
     }
-    if (urlObj.pathname === '/ws/hud') {
+    if (wsPathname === '/ws/hud') {
       hudWss.handleUpgrade(req, socket, head, (ws) => {
         hudWss.emit('connection', ws, req);
       });

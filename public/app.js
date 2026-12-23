@@ -268,10 +268,31 @@ const el = {
   wireLog: document.getElementById('wire-log'),
 };
 
+// Proxy / HTTP-Bridge detection for ourano.us/mcp?app=darkroom
+const isMcpProxy = new URLSearchParams(window.location.search).get('app') === 'darkroom';
+const basePath = isMcpProxy
+  ? ''
+  : window.location.pathname.replace(/\/index\.html$/i, '').replace(/\/+$/, '');
+const wsBaseMeta =
+  document.querySelector('meta[name="darkroom-ws-base"]')?.getAttribute('content')?.replace(/\/+$/, '') || '';
+const useHttpBridge = isMcpProxy && !wsBaseMeta;
+
+function apiUrl(routePath) {
+  if (isMcpProxy) {
+    return `/mcp?app=darkroom&p=${encodeURIComponent(routePath)}`;
+  }
+  return `${basePath}${routePath}`;
+}
+
 // Runtime client state
 const client = {
   hudWs: null,
   relayWs: null,
+  httpBridgeConnected: false,
+  hudPollTimer: null,
+  lastEventSeq: 0,
+  lastWireId: 0,
+  lastTranscriptKey: '',
   callSid: null,
   connected: false,
   npcSpeaking: false,
@@ -285,8 +306,11 @@ const client = {
 };
 
 function wsUrlFor(pathname) {
+  if (wsBaseMeta) {
+    return `${wsBaseMeta}${pathname}`;
+  }
   const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${window.location.host}${pathname}`;
+  return `${proto}//${window.location.host}${basePath}${pathname}`;
 }
 
 function logWire(direction, text) {
@@ -526,9 +550,84 @@ function applyState(state) {
 }
 
 // =============================================================================
-// 1. HUD Telemetry WebSocket (/ws/hud)
+// 1. HUD Telemetry WebSocket (/ws/hud) or HTTP Bridge Polling (/api/state)
 // =============================================================================
+function applyHttpSnapshot(snap) {
+  if (!snap) return;
+  el.modeBadge.textContent =
+    snap.mode === 'live-llm' ? 'ENGINE: LIVE LLM' : 'ENGINE: ZERO-KEY STORY';
+
+  if (Array.isArray(snap.wireLog)) {
+    for (const row of snap.wireLog) {
+      if (row.id > client.lastWireId) {
+        client.lastWireId = row.id;
+        logWire(row.direction, row.text);
+      }
+    }
+  }
+
+  if (Array.isArray(snap.recentEvents)) {
+    for (const ev of snap.recentEvents) {
+      if (ev.seq > client.lastEventSeq) {
+        client.lastEventSeq = ev.seq;
+        if (ev.type === 'barge_in') {
+          setStreamStatus('interrupted');
+          flashBargeInBanner();
+          audioEngine.playBargeCut();
+        } else if (ev.type === 'shutter_impact') {
+          shakeShutterCard();
+          audioEngine.playShutterBang();
+        } else if (ev.type === 'clue_unlocked' && ev.clue === 'safe_unlocked') {
+          audioEngine.playSafeUnlock();
+        } else if (ev.type === 'ending_triggered') {
+          setStreamStatus('ended');
+          renderEndingBanner(ev.ending);
+        }
+      }
+    }
+  }
+
+  if (snap.state) {
+    applyState(snap.state);
+    const transcript = snap.state.transcript || [];
+    const lastEntry = transcript[transcript.length - 1];
+    const tKey = `${snap.state.callSid}:${transcript.length}:${lastEntry?.text || ''}:${lastEntry?.interrupted || false}`;
+    if (tKey !== client.lastTranscriptKey) {
+      client.lastTranscriptKey = tKey;
+      renderTranscript(transcript);
+    }
+    if (lastEntry && lastEntry.role === 'npc') {
+      client.activeNpcText = lastEntry.text || '';
+    }
+    if (snap.state.ending) {
+      setStreamStatus('ended');
+    } else if (snap.npcSpeaking) {
+      setStreamStatus('speaking');
+    } else if (client.npcSpeaking) {
+      setStreamStatus('idle');
+    }
+  }
+}
+
 function connectHudSocket() {
+  if (useHttpBridge) {
+    const poll = async () => {
+      try {
+        const res = await fetch(apiUrl('/api/state'), { cache: 'no-store' });
+        if (res.ok) {
+          const snap = await res.json();
+          applyHttpSnapshot(snap);
+        }
+      } catch {
+        // transient network hiccup
+      }
+      const fast = Boolean(client.npcSpeaking || client.httpBridgeConnected);
+      client.hudPollTimer = setTimeout(poll, fast ? 240 : 1000);
+    };
+    poll();
+    return;
+  }
+
   if (client.hudWs && (client.hudWs.readyState === WebSocket.OPEN || client.hudWs.readyState === WebSocket.CONNECTING)) {
     return;
   }
@@ -641,9 +740,46 @@ function connectHudSocket() {
 }
 
 // =============================================================================
-// 2. Twilio ConversationRelay Client Simulator (/ws/conversation)
+// 2. Twilio ConversationRelay Client Simulator (/ws/conversation or HTTP Bridge)
 // =============================================================================
+async function postSimFrame(frame) {
+  const res = await fetch(apiUrl('/api/sim/frame'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(frame),
+  });
+  const snap = await res.json().catch(() => null);
+  if (snap) {
+    applyHttpSnapshot(snap);
+  }
+  return snap;
+}
+
 function connectRelayCall(forceFreshSid = false) {
+  if (useHttpBridge) {
+    const callSid =
+      !forceFreshSid && client.callSid
+        ? client.callSid
+        : `CA-LINE07-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
+    client.callSid = callSid;
+    client.connected = true;
+    client.httpBridgeConnected = true;
+    client.ending = null;
+    el.connectCallBtn.textContent = 'LINE 07 LIVE';
+    el.connectCallBtn.classList.add('connected');
+    el.connBadge.className = 'pill pill-conn live';
+    el.connLabel.textContent = 'LIVE RELAY (HTTP BRIDGE)';
+
+    return postSimFrame({
+      type: 'setup',
+      callSid,
+      from: '+14155550199',
+      to: '+14155550107',
+      direction: 'inbound',
+      forceFresh: Boolean(forceFreshSid),
+    }).then(() => ({ httpBridge: true }));
+  }
+
   return new Promise((resolve) => {
     if (client.relayWs) {
       try {
@@ -715,6 +851,12 @@ function connectRelayCall(forceFreshSid = false) {
 }
 
 async function ensureRelayConnected() {
+  if (useHttpBridge) {
+    if (client.httpBridgeConnected && !client.ending) {
+      return { httpBridge: true };
+    }
+    return connectRelayCall(Boolean(client.ending));
+  }
   if (client.relayWs && client.relayWs.readyState === WebSocket.OPEN && !client.ending) {
     return client.relayWs;
   }
@@ -722,13 +864,17 @@ async function ensureRelayConnected() {
 }
 
 async function sendInterruptFrame() {
-  const ws = await ensureRelayConnected();
+  const conn = await ensureRelayConnected();
   const frame = {
     type: 'interrupt',
     utteranceUntilInterrupt: client.activeNpcText || 'Hold on, checking the bench',
     durationUntilInterruptMs: 920,
   };
-  ws.send(JSON.stringify(frame));
+  if (useHttpBridge || conn?.httpBridge) {
+    await postSimFrame(frame);
+    return;
+  }
+  conn.send(JSON.stringify(frame));
   logWire('cut', `interrupt {"utteranceUntilInterrupt":"${frame.utteranceUntilInterrupt.slice(0, 36)}"}`);
 }
 
@@ -736,7 +882,7 @@ async function sendVoicePrompt(text, { forceBargeIn = false } = {}) {
   const trimmed = String(text || '').trim();
   if (!trimmed) return;
 
-  const ws = await ensureRelayConnected();
+  const conn = await ensureRelayConnected();
 
   if (forceBargeIn || client.npcSpeaking) {
     const interruptFrame = {
@@ -744,8 +890,12 @@ async function sendVoicePrompt(text, { forceBargeIn = false } = {}) {
       utteranceUntilInterrupt: client.activeNpcText || 'Wait, checking the enlarger desk',
       durationUntilInterruptMs: 850,
     };
-    ws.send(JSON.stringify(interruptFrame));
-    logWire('cut', `interrupt {"utteranceUntilInterrupt":"${interruptFrame.utteranceUntilInterrupt.slice(0, 34)}"}`);
+    if (useHttpBridge || conn?.httpBridge) {
+      await postSimFrame(interruptFrame);
+    } else {
+      conn.send(JSON.stringify(interruptFrame));
+      logWire('cut', `interrupt {"utteranceUntilInterrupt":"${interruptFrame.utteranceUntilInterrupt.slice(0, 34)}"}`);
+    }
   }
 
   const promptFrame = {
@@ -754,15 +904,23 @@ async function sendVoicePrompt(text, { forceBargeIn = false } = {}) {
     lang: 'en-US',
     last: true,
   };
-  ws.send(JSON.stringify(promptFrame));
+  if (useHttpBridge || conn?.httpBridge) {
+    await postSimFrame(promptFrame);
+    return;
+  }
+  conn.send(JSON.stringify(promptFrame));
   logWire('tx', `prompt "${trimmed.slice(0, 52)}"`);
 }
 
 async function sendDtmfDigit(digit) {
   audioEngine.playDtmf(digit);
-  const ws = await ensureRelayConnected();
+  const conn = await ensureRelayConnected();
   const frame = { type: 'dtmf', digit };
-  ws.send(JSON.stringify(frame));
+  if (useHttpBridge || conn?.httpBridge) {
+    await postSimFrame(frame);
+    return;
+  }
+  conn.send(JSON.stringify(frame));
   logWire('tx', `dtmf {"digit":"${digit}"}`);
 }
 

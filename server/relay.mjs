@@ -55,6 +55,38 @@ export class DarkroomHub {
     this.sessions = new Map();
     this.hudClients = new Set();
     this.activeCallSid = null;
+    this.isNpcSpeaking = false;
+    this.eventSeq = 0;
+    this.recentEvents = [];
+    this.wireLog = [];
+  }
+
+  recordWire(direction, text) {
+    this.wireLog.push({
+      id: ++this.eventSeq,
+      direction,
+      text,
+      timestamp: new Date().toISOString(),
+    });
+    if (this.wireLog.length > 50) {
+      this.wireLog.shift();
+    }
+  }
+
+  getHudSnapshot() {
+    const active = this.getActiveSession();
+    return {
+      ok: true,
+      mode: this.getMode(),
+      clueCatalog: CLUE_CATALOG,
+      activeCallSid: active?.callSid || null,
+      npcSpeaking: this.isNpcSpeaking,
+      eventSeq: this.eventSeq,
+      recentEvents: this.recentEvents.slice(-20),
+      wireLog: this.wireLog.slice(-40),
+      state: active ? serializeSession(active) : null,
+      sessionsCount: this.sessions.size,
+    };
   }
 
   getMode() {
@@ -129,6 +161,51 @@ export class DarkroomHub {
   }
 
   broadcastHud(payload) {
+    if (payload.type === 'npc_stream_start') {
+      this.isNpcSpeaking = true;
+    } else if (
+      payload.type === 'npc_turn_complete' ||
+      payload.type === 'barge_in' ||
+      payload.type === 'ending_triggered' ||
+      payload.type === 'call_disconnected' ||
+      payload.type === 'session_reset' ||
+      payload.type === 'call_started'
+    ) {
+      this.isNpcSpeaking = false;
+    }
+
+    if (
+      payload.type === 'barge_in' ||
+      payload.type === 'shutter_impact' ||
+      payload.type === 'clue_unlocked' ||
+      payload.type === 'ending_triggered'
+    ) {
+      this.recentEvents.push({
+        seq: ++this.eventSeq,
+        type: payload.type,
+        clue: payload.clue || null,
+        ending: payload.ending || null,
+        callSid: payload.callSid || null,
+        timestamp: new Date().toISOString(),
+      });
+      if (this.recentEvents.length > 30) {
+        this.recentEvents.shift();
+      }
+    }
+
+    if (payload.relayFrame) {
+      const f = payload.relayFrame;
+      if (f.type === 'setup') {
+        this.recordWire('tx', `setup {"callSid":"${f.callSid}"}`);
+      } else if (f.type === 'prompt') {
+        this.recordWire('tx', `prompt "${String(f.voicePrompt || '').slice(0, 52)}"`);
+      } else if (f.type === 'interrupt') {
+        this.recordWire('cut', `interrupt {"utteranceUntilInterrupt":"${String(f.utteranceUntilInterrupt || '').slice(0, 36)}"}`);
+      } else if (f.type === 'dtmf') {
+        this.recordWire('tx', `dtmf {"digit":"${f.digit}"}`);
+      }
+    }
+
     const raw = JSON.stringify({
       ...payload,
       serverTimestamp: new Date().toISOString(),
@@ -180,6 +257,15 @@ export function handleConversationConnection(ws, hub, config) {
 
   const sendRelayFrame = (frame) => {
     if (ws.readyState !== WebSocket.OPEN) return false;
+    if (frame.type === 'text') {
+      if (frame.last) {
+        hub.recordWire('rx', 'text {"token":"","last":true}');
+      } else if (frame.token) {
+        hub.recordWire('rx', `text "${String(frame.token).trim()}"`);
+      }
+    } else if (frame.type === 'end') {
+      hub.recordWire('rx', `end ${frame.handoffData || '{}'}`);
+    }
     ws.send(JSON.stringify(frame));
     return true;
   };

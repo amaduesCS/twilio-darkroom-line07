@@ -68,6 +68,10 @@ export function getConfig(overrides = {}) {
     port: Number.isFinite(parsedPort) ? parsedPort : 3007,
     host: overrides.host ?? env.HOST ?? '0.0.0.0',
     publicUrl: (overrides.publicUrl ?? env.PUBLIC_URL ?? '').replace(/\/+$/, ''),
+    basePath: (overrides.basePath ?? env.PUBLIC_BASE_PATH ?? '').replace(/\/+$/, ''),
+    publicWsHost: (overrides.publicWsHost ?? env.PUBLIC_WS_HOST ?? '')
+      .replace(/^(https?|wss?):\/\//i, '')
+      .replace(/\/+$/, ''),
     twilioAuthToken,
     validateTwilioSignature: Boolean(twilioAuthToken) && validateTwilioSignature,
     ttsProvider: overrides.ttsProvider ?? env.TWILIO_TTS_PROVIDER ?? 'ElevenLabs',

@@ -37,6 +37,20 @@ export function validateTwilioSignature({ authToken, signature, url, params = {}
 }
 
 /**
+ * Resolve an optional reverse-proxy mount prefix (e.g. "/darkroom").
+ */
+export function resolveBasePath(req, config = {}) {
+  const hdr =
+    typeof req.headers['x-forwarded-prefix'] === 'string'
+      ? req.headers['x-forwarded-prefix'].split(',')[0].trim()
+      : '';
+  const raw = hdr || config.basePath || '';
+  if (!raw || raw === '/') return '';
+  const cleaned = '/' + raw.replace(/^\/+|\/+$/g, '');
+  return /^\/[a-zA-Z0-9/_-]+$/.test(cleaned) ? cleaned : '';
+}
+
+/**
  * Resolve the external HTTP(S) request URL for signature validation.
  */
 export function resolveRequestUrl(req, config = {}) {
@@ -50,14 +64,28 @@ export function resolveRequestUrl(req, config = {}) {
     : req.socket?.encrypted
       ? 'https'
       : 'http';
-  const host = req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port || 3007}`;
-  return `${proto}://${host}${pathWithQuery}`;
+  const host = String(
+    req.headers['x-forwarded-host']
+      ? String(req.headers['x-forwarded-host']).split(',')[0].trim()
+      : req.headers.host || `localhost:${config.port || 3007}`
+  );
+  if (req.headers['x-darkroom-proxy'] === 'mcp') {
+    return `${proto}://${host}/mcp?app=darkroom&p=${encodeURIComponent(pathWithQuery)}`;
+  }
+  const basePath = resolveBasePath(req, config);
+  const fullPath =
+    basePath && !pathWithQuery.startsWith(basePath) ? `${basePath}${pathWithQuery}` : pathWithQuery;
+  return `${proto}://${host}${fullPath}`;
 }
 
 /**
  * Resolve the wss:// (or ws:// on localhost) ConversationRelay WebSocket URL.
  */
 export function resolveWebSocketUrl(req, config = {}) {
+  const isMcpProxy = req.headers['x-darkroom-proxy'] === 'mcp';
+  if (isMcpProxy && config.publicWsHost) {
+    return `wss://${config.publicWsHost}/ws/conversation`;
+  }
   if (config.publicUrl) {
     const wsBase = config.publicUrl
       .replace(/^https:\/\//i, 'wss://')
@@ -65,7 +93,11 @@ export function resolveWebSocketUrl(req, config = {}) {
     return `${wsBase}/ws/conversation`;
   }
   const forwardedProto = req.headers['x-forwarded-proto'];
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${config.port || 3007}`);
+  const host = String(
+    req.headers['x-forwarded-host']
+      ? String(req.headers['x-forwarded-host']).split(',')[0].trim()
+      : req.headers.host || `localhost:${config.port || 3007}`
+  );
   const isLocal = /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host);
   const proto =
     forwardedProto && String(forwardedProto).split(',')[0].trim().toLowerCase() === 'https'
@@ -73,7 +105,8 @@ export function resolveWebSocketUrl(req, config = {}) {
       : isLocal
         ? 'ws'
         : 'wss';
-  return `${proto}://${host}/ws/conversation`;
+  const basePath = resolveBasePath(req, config);
+  return `${proto}://${host}${basePath}/ws/conversation`;
 }
 
 /**
