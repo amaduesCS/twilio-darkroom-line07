@@ -14,7 +14,7 @@
 - **Live Interactive Demo URL:** `https://ourano.us/mcp?app=darkroom`
   - **Health Check:** `GET https://ourano.us/mcp?app=darkroom&p=/health`
   - **Official Twilio TwiML Webhook:** `POST https://ourano.us/mcp?app=darkroom&p=/twiml`
-- **Public Open-Source GitHub Repository (MIT):** `https://github.com/Shah-Limon/twilio-darkroom-line07`
+- **Public Open-Source GitHub Repository (MIT):** `https://github.com/amaduesCS/twilio-darkroom-line07`
 - **Demo Video File (Upload to YouTube / Vimeo / Loom & paste link on Devpost):** `dist/darkroom-line07-demo.mp4` (`1280×720`, 30fps H.264 + 48kHz stereo AAC with atmospheric darkroom rain bed, live call shown within first 10 seconds!)
 - **Built With:**
   `twilio-voice`, `twilio-conversationrelay`, `elevenlabs`, `deepgram`, `node.js`, `websockets`, `webaudio-api`, `svg`, `canvas`, `javascript`, `html5`, `css3`
